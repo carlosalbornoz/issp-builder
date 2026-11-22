@@ -1,6 +1,6 @@
 # Plan — One line order for Part IV, and drag handles for every sortable list (2026-10-03)
 
-> Status: **draft, awaiting Carlos's approval.** Branch `feat/order-and-drag` (off `main` `90679fd`).
+> Status: **implemented 2026-11-22 on branch `feat/order-and-drag-impl`** (off main `4597f05` + the issue #8 nudge fix `18db2ea`; the original `feat/order-and-drag` worktree is archived). Four commits, one per phase: `4eb1feb` (line-order + year-page groups + PDF import), `b59b065` (@dnd-kit + handles on II-A/III-D/III-E/year pages, reorder-buttons removed), `39e21f7` (Cycle View groups + applyCycleOrder), phase 4 (smoke + docs). Gates: `verify-line-order.ts`, `smoke-order-and-drag.mjs`, full suite green. Not deployed.
 
 > **Credit:** builds directly on contributor **kosinix**'s line-item operations
 > (move up/down for II-A / III-D / III-E, Part IV reorder / duplicate /

@@ -706,11 +706,22 @@ export default function HomePageClient({ aboutHtml, privacyHtml }: { aboutHtml: 
           <DialogHeader className="px-6 pt-5 pb-4 border-b flex-shrink-0">
             <DialogTitle className="font-display text-lg flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-primary" />
-              What&apos;s new: PDF Matches the Editor
+              What&apos;s new: Drag to Reorder
             </DialogTitle>
           </DialogHeader>
           <div ref={whatsNewScrollRef} className="overflow-y-auto px-6 py-5 space-y-5 text-sm text-muted-foreground leading-relaxed">
             <div tabIndex={0} className="h-0 w-0 overflow-hidden outline-none" aria-hidden="true" />
+
+            {/* Drag to reorder + one line order — headline */}
+            <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3.5 space-y-1.5">
+              <p className="text-xs font-semibold text-primary uppercase tracking-wide">Drag to Reorder — One Order Everywhere</p>
+              <p>
+                Every sortable list — strategic concerns (II-A), proposed systems (III-D), internal and cross-agency projects (III-E), and every Part IV line-item table — now has a single <span className="text-foreground font-medium">drag handle</span> in place of the up/down buttons. On phones the handle is a full-size touch target and only the handle starts a drag, so the page still scrolls; with a keyboard, focus the handle, press <span className="text-foreground font-medium">Space</span>, move with the <span className="text-foreground font-medium">arrow keys</span>, and press Space again to drop.
+              </p>
+              <p>
+                Part IV now follows <span className="text-foreground font-medium">one order rule</span>: the year pages and Cycle View group line items under their expense category, with subtotals, exactly like the PDF. A drag moves a line within its category — and in Cycle View it reorders the line in <span className="text-foreground font-medium">every year it appears</span>. To move a line to a different category, project or year, use the category picker, the edit drawer, or the move-to-another-year menu as before.
+              </p>
+            </div>
 
             {/* PDF matches the editor — headline */}
             <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3.5 space-y-1.5">

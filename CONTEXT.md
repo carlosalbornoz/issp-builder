@@ -24,6 +24,9 @@ The four mandatory sections of the ISSP. Part I = mandate & organization; Part I
 The DICT classification of one Part IV line item — one of 30 categories from the DICT UACS classification handout, 5 under Capital Outlay and 25 under MOOE. A line item's category must belong to its expense class (Capital Outlay or MOOE). Summary B.4 totals the budget per category; a line item without one counts as "Uncategorized".
 _Avoid_: "UACS code", "object code" (the older schema stored those; they are no longer the classification)
 
+**Line order**:
+Part IV lines are ordered within their expense category — the PDF A tables' grouping (DICT handout order, Uncategorized last) is the one rule, shared by the year pages, Cycle View and the export through `src/lib/line-order.ts`. A drag moves a line only within its category; moving it to another category, project or year goes through the picker, the edit drawer, or the move-to-another-year menu.
+
 **Visible value**:
 What the editor shows for a field whose display depends on another answer (a ticked box, a Yes/No answer, a status). A hidden value stays in the file, so it comes back when the answer changes back, but the PDF and every report use only visible values.
 _Avoid_: "stale value", "leftover data"
