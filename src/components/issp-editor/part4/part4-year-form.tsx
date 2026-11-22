@@ -8,8 +8,9 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocalSave } from "@/hooks/use-local-save";
-import { CategorySelect, CategoryMissing } from "./category-select";
+import { CategorySelect } from "./category-select";
 import { categoryName } from "@/lib/expense-categories";
+import { groupLinesByCategory, moveWithinCategory } from "@/lib/line-order";
 import {
   Sheet,
   SheetContent,
@@ -433,29 +434,28 @@ function LineTable({
     onUpdate(lines.filter((_, i) => i !== idx));
   }
 
-  /** Swap a line with its neighbour. Array order is the row order in the PDF. */
+  /** Neighbours within the line's category group — a sort moves a line only
+   *  within its category (the PDF groups by category; see lib/line-order). */
+  function categoryNeighbours(idx: number) {
+    const catKey = lines[idx]?.categoryId || "";
+    const members = lines
+      .map((_, i) => i)
+      .filter((i) => (lines[i].categoryId || "") === catKey);
+    const pos = members.indexOf(idx);
+    return {
+      isFirst: pos <= 0,
+      isLast: pos === -1 || pos >= members.length - 1,
+      prevIdx: pos > 0 ? members[pos - 1] : undefined,
+      nextIdx: pos >= 0 && pos < members.length - 1 ? members[pos + 1] : undefined,
+    };
+  }
+
+  /** Move a line one slot within its category group. */
   function reorderLine(idx: number, direction: "up" | "down") {
-    let toIndex: number;
-    if (direction === "up") {
-      toIndex = idx - 1;
-    } else {
-      toIndex = idx + 1;
-    }
-
-    const isBeforeFirst = toIndex < 0;
-    if (isBeforeFirst) {
-      return;
-    }
-    const isAfterLast = toIndex >= lines.length;
-    if (isAfterLast) {
-      return;
-    }
-
-    const next = [...lines];
-    const movedLine = next[idx];
-    next[idx] = next[toIndex];
-    next[toIndex] = movedLine;
-    onUpdate(next);
+    const { prevIdx, nextIdx } = categoryNeighbours(idx);
+    const target = direction === "up" ? prevIdx : nextIdx;
+    if (target === undefined) return;
+    onUpdate(moveWithinCategory(lines, lines[idx].id, lines[target].id));
   }
 
   /** Insert a copy (with its own id) directly below the original line. */
@@ -470,6 +470,10 @@ function LineTable({
   }
 
   const total = sumLines(lines);
+
+  /** Flat-array index of a line by id — grouped rendering looks rows up by
+   *  line object, handlers address them by flat index. */
+  const idxOf = (id: string) => lines.findIndex((l) => l.id === id);
 
   return (
     <>
@@ -494,52 +498,72 @@ function LineTable({
         {/* ── List mode ──────────────────────────────────────────────────── */}
         {mode === "list" && (
           lines.length > 0 ? (
-            <div className="divide-y divide-border">
-              {lines.map((line, idx) => (
-                <div
-                  key={line.id}
-                  className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/30 group transition-colors cursor-pointer"
-                  onClick={() => openEdit(idx)}
-                >
-                  {/* Phones: the name gets the whole first line; amount and actions wrap below */}
-                  <div className="basis-full sm:basis-auto flex-1 min-w-0">
-                    <p className="text-sm font-medium line-clamp-2 break-words">
-                      {line.item || (
-                        <span className="text-muted-foreground/60 italic">Unnamed item</span>
-                      )}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate mt-0.5">
-                      {line.categoryId ? (
-                        categoryName(line.categoryId)
-                      ) : (
-                        <CategoryMissing />
-                      )}
-                      {line.office ? ` · ${line.office}` : ""}
-                      {line.fundSource !== FUND_SOURCES[0] ? ` · ${line.fundSource}` : ""}
-                    </p>
+            <div>
+              {groupLinesByCategory(lines).map((group, gi) => (
+                <div key={group.id || "uncategorized"} className={gi > 0 ? "border-t border-border" : ""}>
+                  {/* Category heading — same grouping and order as the PDF A tables */}
+                  <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-1.5">
+                    <span
+                      className={
+                        group.id
+                          ? "text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          : "text-xs font-semibold uppercase tracking-wide text-warning"
+                      }
+                    >
+                      {group.id ? group.label : "Uncategorized — set a category on each line"}
+                    </span>
+                    <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                      {php(group.subtotal)}
+                    </span>
                   </div>
-                  <span className="text-sm font-semibold tabular-nums shrink-0 mr-auto sm:mr-0">
-                    {php(totalLine(line))}
-                  </span>
-                  <ReorderButtons label={`line ${idx + 1}`} isFirst={idx === 0} isLast={idx === lines.length - 1} onMove={(d) => reorderLine(idx, d)} />
-                  <button
-                    type="button"
-                    aria-label="Duplicate line item"
-                    title="Duplicate"
-                    className="h-7 w-7 coarse:h-10 coarse:w-10 shrink-0 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-all"
-                    onClick={(e) => { e.stopPropagation(); duplicateLine(idx); }}
-                  >
-                    <Copy className="h-3.5 w-3.5 coarse:h-4 coarse:w-4" />
-                  </button>
-                  <MoveLineMenu targets={moveTargets} onMove={(targetKey) => onMove(idx, targetKey)} />
-                  <button
-                    type="button"
-                    aria-label="Edit line item"
-                    className="h-7 w-7 shrink-0 flex coarse:hidden items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent opacity-0 group-hover:opacity-100 transition-all"
-                    onClick={(e) => { e.stopPropagation(); openEdit(idx); }}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="divide-y divide-border">
+                    {group.items.map((line) => {
+                      const idx = idxOf(line.id);
+                      const neighbours = categoryNeighbours(idx);
+                      return (
+                        <div
+                          key={line.id}
+                          className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/30 group transition-colors cursor-pointer"
+                          onClick={() => openEdit(idx)}
+                        >
+                          {/* Phones: the name gets the whole first line; amount and actions wrap below */}
+                          <div className="basis-full sm:basis-auto flex-1 min-w-0">
+                            <p className="text-sm font-medium line-clamp-2 break-words">
+                              {line.item || (
+                                <span className="text-muted-foreground/60 italic">Unnamed item</span>
+                              )}
+                            </p>
+                            <p className="text-xs text-muted-foreground truncate mt-0.5">
+                              {line.office ? `${line.office}` : ""}
+                              {line.fundSource !== FUND_SOURCES[0] ? ` · ${line.fundSource}` : ""}
+                            </p>
+                          </div>
+                          <span className="text-sm font-semibold tabular-nums shrink-0 mr-auto sm:mr-0">
+                            {php(totalLine(line))}
+                          </span>
+                          <ReorderButtons label={`line ${idx + 1}`} isFirst={neighbours.isFirst} isLast={neighbours.isLast} onMove={(d) => reorderLine(idx, d)} />
+                          <button
+                            type="button"
+                            aria-label="Duplicate line item"
+                            title="Duplicate"
+                            className="h-7 w-7 coarse:h-10 coarse:w-10 shrink-0 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-all"
+                            onClick={(e) => { e.stopPropagation(); duplicateLine(idx); }}
+                          >
+                            <Copy className="h-3.5 w-3.5 coarse:h-4 coarse:w-4" />
+                          </button>
+                          <MoveLineMenu targets={moveTargets} onMove={(targetKey) => onMove(idx, targetKey)} />
+                          <button
+                            type="button"
+                            aria-label="Edit line item"
+                            className="h-7 w-7 shrink-0 flex coarse:hidden items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent opacity-0 group-hover:opacity-100 transition-all"
+                            onClick={(e) => { e.stopPropagation(); openEdit(idx); }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               ))}
               <div className="flex items-center justify-between px-4 py-2.5 bg-muted/50 border-t">
@@ -575,8 +599,8 @@ function LineTable({
                   <th className="px-2 py-2 w-40" />
                 </tr>
               </thead>
-              <tbody>
-                {lines.length === 0 && (
+              {lines.length === 0 && (
+                <tbody>
                   <tr>
                     <td colSpan={8} className="px-3 py-6 text-center text-muted-foreground text-sm border-b">
                       No items yet.{" "}
@@ -585,8 +609,30 @@ function LineTable({
                       </button>
                     </td>
                   </tr>
-                )}
-                {lines.map((line, idx) => (
+                </tbody>
+              )}
+              {groupLinesByCategory(lines).map((group) => (
+                <tbody key={group.id || "uncategorized"}>
+                  {/* Category sub-header — same grouping and order as the PDF A tables */}
+                  <tr className="bg-muted/30">
+                    <td
+                      colSpan={7}
+                      className={
+                        group.id
+                          ? "border-r border-b px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          : "border-r border-b px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-warning"
+                      }
+                    >
+                      {group.label}
+                    </td>
+                    <td className="border-b px-3 py-1.5 text-right text-xs font-semibold tabular-nums text-muted-foreground">
+                      {php(group.subtotal)}
+                    </td>
+                  </tr>
+                  {group.items.map((line) => {
+                  const idx = idxOf(line.id);
+                  const neighbours = categoryNeighbours(idx);
+                  return (
                   <tr key={line.id} className="hover:bg-muted/20 border-b">
                     <td className="border-r px-2 py-1">
                       <input
@@ -659,7 +705,7 @@ function LineTable({
                     </td>
                     <td className="px-1 py-1">
                       <div className="flex items-center justify-center">
-                      <ReorderButtons label={`line ${idx + 1}`} isFirst={idx === 0} isLast={idx === lines.length - 1} onMove={(d) => reorderLine(idx, d)} />
+                      <ReorderButtons label={`line ${idx + 1}`} isFirst={neighbours.isFirst} isLast={neighbours.isLast} onMove={(d) => reorderLine(idx, d)} />
                       <Button
                         variant="ghost"
                         size="icon"
@@ -683,19 +729,23 @@ function LineTable({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                  })}
+                </tbody>
+              ))}
                 {lines.length > 0 && (
-                  <tr className="bg-muted/50 font-semibold">
-                    <td colSpan={6} className="border-r px-3 py-2 text-right text-sm text-muted-foreground">
-                      Subtotal
-                    </td>
-                    <td className="border-r px-3 py-2 text-right text-sm tabular-nums">
-                      {php(total)}
-                    </td>
-                    <td />
-                  </tr>
+                  <tbody>
+                    <tr className="bg-muted/50 font-semibold">
+                      <td colSpan={6} className="border-r px-3 py-2 text-right text-sm text-muted-foreground">
+                        Subtotal
+                      </td>
+                      <td className="border-r px-3 py-2 text-right text-sm tabular-nums">
+                        {php(total)}
+                      </td>
+                      <td />
+                    </tr>
+                  </tbody>
                 )}
-              </tbody>
             </table>
           </div>
         )}

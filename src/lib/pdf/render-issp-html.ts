@@ -1,6 +1,7 @@
 import { STANDARD_DEFINITIONS } from "@/lib/store/defaults";
 import { fundSourceAbbr, groupByFundSource } from "@/lib/fund-sources";
 import { categoryName, categoryOrder } from "@/lib/expense-categories";
+import { groupLinesByCategory } from "@/lib/line-order";
 import { CYBER_GROUPS } from "@/lib/cyber-controls";
 import { isRichText, sanitizeRichText } from "@/lib/rich-text";
 import { durationCoversYear } from "@/lib/duration";
@@ -323,19 +324,9 @@ function isFundSource(s: string, expected: "gaa" | "foreign" | "local" | "other"
 
 // Group line items by expense category (DICT handout, in handout order),
 // compute subtotals. Uncategorized items group under "Uncategorized" (last).
-function groupByCategory(lines: LineItem[]): { id: string; label: string; items: LineItem[]; subtotal: number }[] {
-  const map = new Map<string, LineItem[]>();
-  for (const l of lines) {
-    const key = l.categoryId || "";
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(l);
-  }
-  return Array.from(map.entries())
-    .sort(([a], [b]) => (a ? categoryOrder(a) : Infinity) - (b ? categoryOrder(b) : Infinity))
-    .map(([id, items]) => ({
-      id, label: id ? categoryName(id) : "Uncategorized", items, subtotal: sumLines(items),
-    }));
-}
+// Shared with the editor (Part IV year pages, Cycle View) via lib/line-order,
+// so the PDF's grouping is the one ordering rule everywhere.
+const groupByCategory = groupLinesByCategory;
 
 // ─── CSS ──────────────────────────────────────────────────────────────────────
 
