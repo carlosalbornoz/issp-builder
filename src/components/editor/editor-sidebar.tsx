@@ -154,6 +154,45 @@ function SaveReminderCallout({
   );
 }
 
+function ThemeNudgeCard({
+  title,
+  body,
+  onOpenMenu,
+  onDismiss,
+}: {
+  title: string;
+  body: string;
+  onOpenMenu: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div data-nudge="theme" className="rounded-lg border border-info-border bg-info-bg px-3 py-2.5 text-info shadow-lg shadow-black/10">
+      <div className="flex items-start gap-2">
+        <Palette className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-xs font-semibold leading-tight">{title}</p>
+          <p className="text-[11px] leading-snug text-info/80">{body}</p>
+          <button
+            type="button"
+            className="text-[11px] font-medium leading-none text-info hover:underline"
+            onClick={onOpenMenu}
+          >
+            Open menu
+          </button>
+        </div>
+        <button
+          type="button"
+          aria-label="Dismiss theme notice"
+          className="-mr-1 -mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-info hover:bg-info-border/50"
+          onClick={onDismiss}
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SaveReminderDialog({
   open,
   onSave,
@@ -1033,70 +1072,30 @@ export function EditorSidebar({
 
           {clearStep === "idle" && exportState.status === "idle" && (
             <>
+              {/* Theme nudges — inline in the footer so they never cover the nav
+                  or the save-status line (issue #8) */}
+              {showThemeNudge && (
+                <ThemeNudgeCard
+                  title="Try themes"
+                  body="Warm and dark modes are in the ⋯ menu next to Save."
+                  onOpenMenu={openThemeMenuFromNudge}
+                  onDismiss={dismissThemeNudge}
+                />
+              )}
+              {showThemeMigrationNudge && (
+                <ThemeNudgeCard
+                  title="New default theme"
+                  body="You're now using an eGovPH-inspired theme. Switch back to System Light anytime from the ⋯ menu next to Save."
+                  onOpenMenu={openThemeMenuFromNudge}
+                  onDismiss={dismissThemeMigrationNudge}
+                />
+              )}
               {/* Primary save + kebab */}
               <div className="relative flex gap-1.5">
                 {showDesktopSaveReminder && (
                   <div className="absolute bottom-full right-0 z-20 mb-3 w-64">
                     <SaveReminderCallout onSave={handleSaveToFile} onSnooze={snoozeSaveReminder} />
                     <span className="absolute -bottom-1.5 right-16 h-3 w-3 rotate-45 border-b border-r border-warning-border bg-warning-bg" />
-                  </div>
-                )}
-                {showThemeNudge && (
-                  <div className="absolute bottom-full right-0 z-20 mb-3 w-56 rounded-lg border border-info-border bg-info-bg px-3 py-2.5 text-info shadow-lg shadow-black/10">
-                    <div className="flex items-start gap-2">
-                      <Palette className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-xs font-semibold leading-tight">Try themes</p>
-                        <p className="text-[11px] leading-snug text-info/80">
-                          Warm and dark modes are in this menu.
-                        </p>
-                        <button
-                          type="button"
-                          className="text-[11px] font-medium leading-none text-info hover:underline"
-                          onClick={openThemeMenuFromNudge}
-                        >
-                          Open menu
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Dismiss theme notice"
-                        className="-mr-1 -mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-info hover:bg-info-border/50"
-                        onClick={dismissThemeNudge}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <span className="absolute -bottom-1.5 right-3.5 h-3 w-3 rotate-45 border-b border-r border-info-border bg-info-bg" />
-                  </div>
-                )}
-                {showThemeMigrationNudge && (
-                  <div className="absolute bottom-full right-0 z-20 mb-3 w-56 rounded-lg border border-info-border bg-info-bg px-3 py-2.5 text-info shadow-lg shadow-black/10">
-                    <div className="flex items-start gap-2">
-                      <Palette className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-xs font-semibold leading-tight">New default theme</p>
-                        <p className="text-[11px] leading-snug text-info/80">
-                          You&apos;re now using an eGovPH-inspired theme. Switch back to System Light anytime from this menu.
-                        </p>
-                        <button
-                          type="button"
-                          className="text-[11px] font-medium leading-none text-info hover:underline"
-                          onClick={openThemeMenuFromNudge}
-                        >
-                          Open menu
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Dismiss theme notice"
-                        className="-mr-1 -mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-info hover:bg-info-border/50"
-                        onClick={dismissThemeMigrationNudge}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <span className="absolute -bottom-1.5 right-3.5 h-3 w-3 rotate-45 border-b border-r border-info-border bg-info-bg" />
                   </div>
                 )}
                 <Button
