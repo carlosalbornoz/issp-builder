@@ -2,6 +2,12 @@
 
 > Status: **draft, awaiting Carlos's approval.** Branch `feat/order-and-drag` (off `main` `90679fd`).
 
+> **Credit:** builds directly on contributor **kosinix**'s line-item operations
+> (move up/down for II-A / III-D / III-E, Part IV reorder / duplicate /
+> move-to-year, merged 2026-10-02 via `feat/kosinix-line-item-ops`). This plan
+> replaces the up/down buttons with drag handles and unifies the ordering rules
+> across surfaces; the duplicate and move-to-year machinery is kept as-is.
+
 ## Problem (explored 2026-10-03)
 
 The same Part IV lines appear in three different orders:
