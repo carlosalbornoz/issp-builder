@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/select";
 import { useLocalSave } from "@/hooks/use-local-save";
 import { Plus, Info, AlertTriangle } from "lucide-react";
-import { ReorderButtons } from "@/components/ui/reorder-buttons";
+import { arrayMove } from "@dnd-kit/sortable";
+import { SortableList, SortableRowShell, DragHandle } from "@/components/ui/sortable";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { SectionShell } from "@/components/editor/section-shell";
 import { revealNewItem } from "@/lib/reveal";
@@ -87,34 +88,28 @@ export function Part2AForm({ orgOutcomes, initialData }: Part2AFormProps) {
     update(concerns.filter((c) => c.id !== id));
   }
 
-  /** Swap a concern with its neighbour. Array order is the order shown in the PDF. */
-  function moveConcern(id: string, direction: "up" | "down") {
-    const fromIndex = concerns.findIndex((c) => c.id === id);
-    if (fromIndex === -1) {
-      return;
-    }
+  /** Drop a concern at another concern's position. Array order is the order
+   *  shown in the PDF (drag handle; see ui/sortable). */
+  function reorderConcern(activeId: string, overId: string) {
+    const from = concerns.findIndex((c) => c.id === activeId);
+    const to = concerns.findIndex((c) => c.id === overId);
+    if (from === -1 || to === -1) return;
+    update(arrayMove(concerns, from, to));
+  }
 
-    let toIndex: number;
-    if (direction === "up") {
-      toIndex = fromIndex - 1;
-    } else {
-      toIndex = fromIndex + 1;
-    }
-
-    const isBeforeFirst = toIndex < 0;
-    if (isBeforeFirst) {
-      return;
-    }
-    const isAfterLast = toIndex >= concerns.length;
-    if (isAfterLast) {
-      return;
-    }
-
-    const next = [...concerns];
-    const movedConcern = next[fromIndex];
-    next[fromIndex] = next[toIndex];
-    next[toIndex] = movedConcern;
-    update(next);
+  /** Compact copy that follows the pointer while a (tall) concern card drags. */
+  function concernOverlay(id: string) {
+    const idx = concerns.findIndex((c) => c.id === id);
+    const c = concerns[idx];
+    if (!c) return null;
+    return (
+      <div className="max-w-md rounded-lg border border-border bg-card px-4 py-2 shadow-lg text-sm">
+        <span className="text-xs font-semibold text-muted-foreground mr-2">Concern #{idx + 1}</span>
+        <span className="line-clamp-1">
+          {c.concern || c.criticalSystem || <span className="italic text-muted-foreground">Untitled concern</span>}
+        </span>
+      </div>
+    );
   }
 
   function updateConcern<K extends keyof StrategicConcern>(
@@ -206,13 +201,25 @@ export function Part2AForm({ orgOutcomes, initialData }: Part2AFormProps) {
             </div>
           )}
 
+          <SortableList
+            ids={concerns.map((c) => c.id)}
+            onReorder={reorderConcern}
+            overlay={concernOverlay}
+          >
           {concerns.map((concern, idx) => {
             const selectedOutcome = orgOutcomes.find((oo) => oo.id === concern.outcomeIds[0]);
             const programOptions = selectedOutcome?.programs.map((p) => ({ value: p.id, label: p.name })) ?? [];
             const hasContent = Boolean(concern.concern || concern.criticalSystem || concern.desiredStrategy);
             const untagged = concern.outcomeIds.length === 0;
             return (
-            <div key={concern.id} data-reveal-id={concern.id} className="rounded-lg border bg-card overflow-hidden">
+            <SortableRowShell
+              key={concern.id}
+              id={concern.id}
+              className="rounded-lg border bg-card overflow-hidden"
+              props={{ "data-reveal-id": concern.id }}
+            >
+              {({ handleProps }) => (
+              <>
               {/* Concern header */}
               <div className="flex items-center gap-2 px-4 py-3 bg-muted/30">
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mr-auto">
@@ -227,7 +234,7 @@ export function Part2AForm({ orgOutcomes, initialData }: Part2AFormProps) {
                     No OO/SO/MFO tagged
                   </span>
                 )}
-                <ReorderButtons label={`concern #${idx + 1}`} isFirst={idx === 0} isLast={idx === concerns.length - 1} onMove={(d) => moveConcern(concern.id, d)} />
+                <DragHandle label={`concern #${idx + 1}`} handleProps={handleProps} />
                 <ConfirmDeleteButton
                   ariaLabel="Remove concern"
                   onDelete={() => removeConcern(concern.id)}
@@ -336,9 +343,12 @@ export function Part2AForm({ orgOutcomes, initialData }: Part2AFormProps) {
                   />
                 </div>
               </div>
-            </div>
+              </>
+              )}
+            </SortableRowShell>
             );
           })}
+          </SortableList>
         </CardContent>
       </Card>
     </SectionShell>

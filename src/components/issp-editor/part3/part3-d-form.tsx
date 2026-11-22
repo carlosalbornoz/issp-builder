@@ -17,7 +17,8 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { useLocalSave } from "@/hooks/use-local-save";
 import { Plus, ChevronDown, ChevronRight, Sparkles, Link2, Pencil, Info } from "lucide-react";
-import { ReorderButtons } from "@/components/ui/reorder-buttons";
+import { arrayMove } from "@dnd-kit/sortable";
+import { SortableList, useSortableRow, DragHandle } from "@/components/ui/sortable";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { cn } from "@/lib/utils";
 import { SectionShell } from "@/components/editor/section-shell";
@@ -199,10 +200,6 @@ function SystemCard({
   onUpdate,
   onPatch,
   onRemove,
-  onMoveUp,
-  onMoveDown,
-  isFirst,
-  isLast,
 }: {
   sys: ProposedSystem;
   index: number;
@@ -213,11 +210,9 @@ function SystemCard({
   /** Apply several sibling top-level fields atomically. */
   onPatch: (patch: Partial<ProposedSystem>) => void;
   onRemove: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  isFirst: boolean;
-  isLast: boolean;
 }) {
+  // Drag-to-reorder row (ui/sortable); the parent's SortableList owns the drop.
+  const { handleProps, setNodeRef, style, isDragging } = useSortableRow(sys.id);
   const isLinked = linkedProjectTitles.length > 0;
   // Existing systems open collapsed→read; new ones mount expanded in edit (principle 2).
   const [expanded, setExpanded] = useState(isNew);
@@ -236,7 +231,12 @@ function SystemCard({
   }
 
   return (
-    <div data-reveal-id={sys.id} className="rounded-xl border bg-card overflow-hidden shadow-sm">
+    <div
+      ref={setNodeRef}
+      style={style}
+      data-reveal-id={sys.id}
+      className={cn("rounded-xl border bg-card overflow-hidden shadow-sm", isDragging && "opacity-50")}
+    >
       {/* Header */}
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-3 bg-muted/30 border-b">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -274,7 +274,7 @@ function SystemCard({
           </p>
         </div>
         <div className="flex shrink-0 items-center ml-auto">
-          <ReorderButtons label={`proposed IS #${index + 1}`} isFirst={isFirst} isLast={isLast} onMove={(d) => (d === "up" ? onMoveUp() : onMoveDown())} />
+          <DragHandle label={`proposed IS #${index + 1}`} handleProps={handleProps} />
           <ConfirmDeleteButton
             ariaLabel="Remove proposed system"
             confirmText="Delete this system?"
@@ -656,33 +656,12 @@ export function Part3DForm({
   }
 
   /** Swap a system with its neighbour. Array order is the order shown in the PDF. */
-  function moveSystem(id: string, direction: "up" | "down") {
-    const fromIndex = systems.findIndex((s) => s.id === id);
-    if (fromIndex === -1) {
-      return;
-    }
-
-    let toIndex: number;
-    if (direction === "up") {
-      toIndex = fromIndex - 1;
-    } else {
-      toIndex = fromIndex + 1;
-    }
-
-    const isBeforeFirst = toIndex < 0;
-    if (isBeforeFirst) {
-      return;
-    }
-    const isAfterLast = toIndex >= systems.length;
-    if (isAfterLast) {
-      return;
-    }
-
-    const next = [...systems];
-    const movedSystem = next[fromIndex];
-    next[fromIndex] = next[toIndex];
-    next[toIndex] = movedSystem;
-    update(next);
+  /** Drop a system at another system's position (drag handle; ui/sortable). */
+  function reorderSystem(activeId: string, overId: string) {
+    const from = systems.findIndex((s) => s.id === activeId);
+    const to = systems.findIndex((s) => s.id === overId);
+    if (from === -1 || to === -1) return;
+    update(arrayMove(systems, from, to));
   }
 
   function updateSystem(id: string, field: string, value: unknown) {
@@ -741,6 +720,7 @@ export function Part3DForm({
           </div>
         )}
 
+        <SortableList ids={systems.map((s) => s.id)} onReorder={reorderSystem}>
         {systems.map((sys, idx) => (
           <SystemCard
             key={sys.id}
@@ -753,12 +733,9 @@ export function Part3DForm({
             onUpdate={(field, value) => updateSystem(sys.id, field, value)}
             onPatch={(patch) => updateSystemPatch(sys.id, patch)}
             onRemove={() => removeSystem(sys.id)}
-            onMoveUp={() => moveSystem(sys.id, "up")}
-            onMoveDown={() => moveSystem(sys.id, "down")}
-            isFirst={idx === 0}
-            isLast={idx === systems.length - 1}
           />
         ))}
+        </SortableList>
       </div>
 
       <AddItemDialog

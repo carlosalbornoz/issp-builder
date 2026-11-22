@@ -30,7 +30,8 @@ import { DeleteProjectDialog } from "./delete-project-dialog";
 import { linkedSystemIdsOf } from "@/lib/visible-values";
 import { cn, php } from "@/lib/utils";
 import type { ProposedSystem } from "./part3-d-form";
-import { ReorderButtons } from "@/components/ui/reorder-buttons";
+import { arrayMove } from "@dnd-kit/sortable";
+import { SortableList, useSortableRow, DragHandle } from "@/components/ui/sortable";
 import { SectionShell } from "@/components/editor/section-shell";
 import {
   yearsBetween,
@@ -234,10 +235,6 @@ function ProjectCard({
   initiallyEditing = false,
   onUpdate,
   onRemove,
-  onMoveUp,
-  onMoveDown,
-  isFirst,
-  isLast,
 }: {
   project: IctProject;
   index: number;
@@ -254,11 +251,9 @@ function ProjectCard({
   initiallyEditing?: boolean;
   onUpdate: (field: string, value: unknown) => void;
   onRemove: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  isFirst: boolean;
-  isLast: boolean;
 }) {
+  // Drag-to-reorder row (ui/sortable); the parent's SortableList owns the drop.
+  const { handleProps, setNodeRef, style, isDragging } = useSortableRow(project.id);
   const [expanded, setExpanded] = useState(initiallyEditing);
   const [editing, setEditing] = useState(initiallyEditing);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
@@ -328,7 +323,12 @@ function ProjectCard({
     : [];
 
   return (
-    <div data-reveal-id={project.id} className="rounded-xl border bg-card overflow-hidden">
+    <div
+      ref={setNodeRef}
+      style={style}
+      data-reveal-id={project.id}
+      className={cn("rounded-xl border bg-card overflow-hidden", isDragging && "opacity-50")}
+    >
       {/* Header */}
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-3 bg-muted/30 border-b">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -357,7 +357,7 @@ function ProjectCard({
           </p>
         </div>
         <div className="flex shrink-0 items-center ml-auto">
-          <ReorderButtons label={`project #${index + 1}`} isFirst={isFirst} isLast={isLast} onMove={(d) => (d === "up" ? onMoveUp() : onMoveDown())} />
+          <DragHandle label={`project #${index + 1}`} handleProps={handleProps} />
           {/* Opens the hard confirmation listing the KPIs and budget that go with it */}
           <button
             type="button"
@@ -826,33 +826,12 @@ function ProjectList({
   }
 
   /** Swap a project with its neighbour. Array order is the project numbering in the PDF. */
-  function moveProject(id: string, direction: "up" | "down") {
-    const fromIndex = projects.findIndex((p) => p.id === id);
-    if (fromIndex === -1) {
-      return;
-    }
-
-    let toIndex: number;
-    if (direction === "up") {
-      toIndex = fromIndex - 1;
-    } else {
-      toIndex = fromIndex + 1;
-    }
-
-    const isBeforeFirst = toIndex < 0;
-    if (isBeforeFirst) {
-      return;
-    }
-    const isAfterLast = toIndex >= projects.length;
-    if (isAfterLast) {
-      return;
-    }
-
-    const next = [...projects];
-    const movedProject = next[fromIndex];
-    next[fromIndex] = next[toIndex];
-    next[toIndex] = movedProject;
-    update(next);
+  /** Drop a project at another project's position (drag handle; ui/sortable). */
+  function reorderProject(activeId: string, overId: string) {
+    const from = projects.findIndex((p) => p.id === activeId);
+    const to = projects.findIndex((p) => p.id === overId);
+    if (from === -1 || to === -1) return;
+    update(arrayMove(projects, from, to));
   }
 
   function updateProject(id: string, field: string, value: unknown) {
@@ -894,6 +873,7 @@ function ProjectList({
           </Card>
         )}
 
+        <SortableList ids={projects.map((p) => p.id)} onReorder={reorderProject}>
         {projects.map((project, idx) => (
           <ProjectCard
             key={project.id}
@@ -909,12 +889,9 @@ function ProjectList({
             initiallyEditing={freshIds.has(project.id)}
             onUpdate={(field, value) => updateProject(project.id, field, value)}
             onRemove={() => setDeletingId(project.id)}
-            onMoveUp={() => moveProject(project.id, "up")}
-            onMoveDown={() => moveProject(project.id, "down")}
-            isFirst={idx === 0}
-            isLast={idx === projects.length - 1}
           />
         ))}
+        </SortableList>
       </div>
 
       <DeleteProjectDialog

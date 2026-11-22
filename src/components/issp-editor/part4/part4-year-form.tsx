@@ -35,7 +35,7 @@ import { php } from "@/lib/utils";
 import { useIsspStore } from "@/lib/store";
 import { yearsBetween, durationCoversYear } from "@/lib/duration";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
-import { ReorderButtons } from "@/components/ui/reorder-buttons";
+import { SortableList, SortableRowShell, DragHandle } from "@/components/ui/sortable";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -434,30 +434,6 @@ function LineTable({
     onUpdate(lines.filter((_, i) => i !== idx));
   }
 
-  /** Neighbours within the line's category group — a sort moves a line only
-   *  within its category (the PDF groups by category; see lib/line-order). */
-  function categoryNeighbours(idx: number) {
-    const catKey = lines[idx]?.categoryId || "";
-    const members = lines
-      .map((_, i) => i)
-      .filter((i) => (lines[i].categoryId || "") === catKey);
-    const pos = members.indexOf(idx);
-    return {
-      isFirst: pos <= 0,
-      isLast: pos === -1 || pos >= members.length - 1,
-      prevIdx: pos > 0 ? members[pos - 1] : undefined,
-      nextIdx: pos >= 0 && pos < members.length - 1 ? members[pos + 1] : undefined,
-    };
-  }
-
-  /** Move a line one slot within its category group. */
-  function reorderLine(idx: number, direction: "up" | "down") {
-    const { prevIdx, nextIdx } = categoryNeighbours(idx);
-    const target = direction === "up" ? prevIdx : nextIdx;
-    if (target === undefined) return;
-    onUpdate(moveWithinCategory(lines, lines[idx].id, lines[target].id));
-  }
-
   /** Insert a copy (with its own id) directly below the original line. */
   function duplicateLine(idx: number) {
     const original = lines[idx];
@@ -517,15 +493,21 @@ function LineTable({
                     </span>
                   </div>
                   <div className="divide-y divide-border">
+                    <SortableList
+                      ids={group.items.map((l) => l.id)}
+                      onReorder={(activeId, overId) => onUpdate(moveWithinCategory(lines, activeId, overId))}
+                    >
                     {group.items.map((line) => {
                       const idx = idxOf(line.id);
-                      const neighbours = categoryNeighbours(idx);
                       return (
-                        <div
+                        <SortableRowShell
                           key={line.id}
+                          id={line.id}
                           className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/30 group transition-colors cursor-pointer"
-                          onClick={() => openEdit(idx)}
+                          props={{ onClick: () => openEdit(idx) }}
                         >
+                          {({ handleProps }) => (
+                          <>
                           {/* Phones: the name gets the whole first line; amount and actions wrap below */}
                           <div className="basis-full sm:basis-auto flex-1 min-w-0">
                             <p className="text-sm font-medium line-clamp-2 break-words">
@@ -541,7 +523,7 @@ function LineTable({
                           <span className="text-sm font-semibold tabular-nums shrink-0 mr-auto sm:mr-0">
                             {php(totalLine(line))}
                           </span>
-                          <ReorderButtons label={`line ${idx + 1}`} isFirst={neighbours.isFirst} isLast={neighbours.isLast} onMove={(d) => reorderLine(idx, d)} />
+                          <DragHandle label={`line ${idx + 1}`} handleProps={handleProps} />
                           <button
                             type="button"
                             aria-label="Duplicate line item"
@@ -560,9 +542,12 @@ function LineTable({
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
-                        </div>
+                          </>
+                          )}
+                        </SortableRowShell>
                       );
                     })}
+                    </SortableList>
                   </div>
                 </div>
               ))}
@@ -629,11 +614,16 @@ function LineTable({
                       {php(group.subtotal)}
                     </td>
                   </tr>
+                  <SortableList
+                    ids={group.items.map((l) => l.id)}
+                    onReorder={(activeId, overId) => onUpdate(moveWithinCategory(lines, activeId, overId))}
+                  >
                   {group.items.map((line) => {
                   const idx = idxOf(line.id);
-                  const neighbours = categoryNeighbours(idx);
                   return (
-                  <tr key={line.id} className="hover:bg-muted/20 border-b">
+                  <SortableRowShell key={line.id} id={line.id} as="tr" className="hover:bg-muted/20 border-b">
+                  {({ handleProps }) => (
+                  <>
                     <td className="border-r px-2 py-1">
                       <input
                         type="text"
@@ -705,7 +695,7 @@ function LineTable({
                     </td>
                     <td className="px-1 py-1">
                       <div className="flex items-center justify-center">
-                      <ReorderButtons label={`line ${idx + 1}`} isFirst={neighbours.isFirst} isLast={neighbours.isLast} onMove={(d) => reorderLine(idx, d)} />
+                      <DragHandle label={`line ${idx + 1}`} handleProps={handleProps} />
                       <Button
                         variant="ghost"
                         size="icon"
@@ -728,9 +718,12 @@ function LineTable({
                       </Button>
                       </div>
                     </td>
-                  </tr>
+                  </>
+                  )}
+                  </SortableRowShell>
                   );
                   })}
+                  </SortableList>
                 </tbody>
               ))}
                 {lines.length > 0 && (
