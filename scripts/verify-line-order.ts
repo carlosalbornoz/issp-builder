@@ -9,6 +9,12 @@ import { createEmptyDocument } from "../src/lib/store/defaults";
 import { toRenderData } from "../src/lib/pdf/to-render-data";
 import { renderContentHtml } from "../src/lib/pdf/render-issp-html";
 import { groupLinesByCategory, moveWithinCategory, reorderByIds } from "../src/lib/line-order";
+import {
+  YEAR_KEYS,
+  applyCycleOrder,
+  groupLineItemsAcrossCycle,
+  type CycleGroupDescriptor,
+} from "../src/components/issp-editor/part4/part4-cycle-model";
 import type { LineItem } from "../src/lib/store/types";
 
 // Handout order: machinery (1) < communication (2) < software (4);
@@ -111,6 +117,38 @@ function line(id: string, categoryId: string, item = `Item ${id}`, qty = 1, unit
   const pdfRows = ["Machinery line one", "Machinery line two", "Software line one", "Software line two", "Uncategorized line"];
   const positions = pdfRows.map(pos);
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "PDF row sequence == grouped editor order");
+}
+
+// ─── applyCycleOrder: every year follows the dragged row order ───────────────
+{
+  const group: CycleGroupDescriptor = { kind: "officeProductivity", label: "Office Productivity", activeYears: [...YEAR_KEYS] };
+  // year1: a,b,c(+x unpaired); year2: a,b only; year3: b,c (+a missing)
+  const budget = (lines: LineItem[]) => ({
+    officeProductivity: { capitalOutlay: lines, mooe: [] },
+    internalProjects: {}, crossAgencyProjects: {}, continuingCosts: { mooe: [] },
+  });
+  const part4 = {
+    year1: budget([line("a", MACH, "Shared"), line("b", MACH, "Second"), line("c", MACH, "Third"), line("x", SOFT, "Other cat")]),
+    year2: budget([line("a2", MACH, "Shared"), line("b2", MACH, "Second")]),
+    year3: budget([line("b3", MACH, "Second"), line("c3", MACH, "Third")]),
+  };
+  const rows = groupLineItemsAcrossCycle(part4, [group]);
+  assert.equal(rows.length, 4, "cycle rows: 3 shared-name rows + 1 other-category");
+  // Drag "Third" above "Shared": new row order for that category
+  const orderedRows = [rows.find((r) => r.item === "Third")!, rows.find((r) => r.item === "Shared")!, rows.find((r) => r.item === "Second")!];
+  const { part4: next, touchedYears } = applyCycleOrder(part4, group, "capitalOutlay", orderedRows);
+  // year2 only spans Shared+Second, whose relative order the drag did not
+  // change — so it is already in order and (correctly) not written.
+  assert.deepEqual(touchedYears.sort(), ["year1", "year3"], "years whose order actually changes are written");
+  assert.deepEqual(next.year1.officeProductivity.capitalOutlay.map((l) => l.item), ["Third", "Shared", "Second", "Other cat"],
+    "year1 follows the new order; the unpaired other-category line keeps its place");
+  assert.deepEqual(next.year2.officeProductivity.capitalOutlay.map((l) => l.item), ["Shared", "Second"],
+    "year2 unchanged: Shared-before-Second is already the dragged order (Third absent)");
+  assert.deepEqual(next.year3.officeProductivity.capitalOutlay.map((l) => l.item), ["Third", "Second"],
+    "year3 follows the new order for the rows it has (Shared absent)");
+  // Idempotence: applying the same order again writes nothing
+  const again = applyCycleOrder(next, group, "capitalOutlay", orderedRows);
+  assert.deepEqual(again.touchedYears, [], "re-applying the same order touches nothing");
 }
 
 console.log("ALL CHECKS PASSED");

@@ -142,6 +142,7 @@ export function DragHandle({
   handleProps,
   className,
   disabled,
+  disabledTitle,
 }: {
   /** What moves, for the aria-label: "line 3" → "Drag to reorder line 3". */
   label: string;
@@ -149,12 +150,14 @@ export function DragHandle({
   handleProps: React.HTMLAttributes<HTMLButtonElement> & Record<string, unknown>;
   className?: string;
   disabled?: boolean;
+  /** Tooltip while disabled (e.g. "Clear the search box to reorder"). */
+  disabledTitle?: string;
 }) {
   return (
     <button
       type="button"
       aria-label={`Drag to reorder ${label}`}
-      title="Drag to reorder (or focus and press Space, then arrow keys)"
+      title={disabled && disabledTitle ? disabledTitle : "Drag to reorder (or focus and press Space, then arrow keys)"}
       // touch-action: none on the handle ONLY — the rest of the row still
       // scrolls on phones. 28px desktop / 40px coarse (usability principle 13).
       className={cn(

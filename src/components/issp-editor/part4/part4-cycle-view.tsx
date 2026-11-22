@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { FUND_SOURCE_OPTIONS } from "@/lib/fund-sources";
 import { Search, Plus, Trash2, Pencil, ChevronDown, ChevronRight } from "lucide-react";
+import { arrayMove } from "@dnd-kit/sortable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
-import { CategorySelect, CategoryMissing } from "./category-select";
-import { categoryName } from "@/lib/expense-categories";
+import { SortableList, SortableRowShell, DragHandle } from "@/components/ui/sortable";
+import { CategorySelect } from "./category-select";
+import { categoryName, categoryOrder } from "@/lib/expense-categories";
 import { SectionShell } from "@/components/editor/section-shell";
 import {
   Sheet,
@@ -32,6 +34,7 @@ import {
   reassignRow,
   addNewRow,
   deleteRow,
+  applyCycleOrder,
   type CycleGroupDescriptor,
   type CycleRow as CycleRowData,
   type CycleYearCell,
@@ -65,11 +68,29 @@ function groupKeyOf(g: CycleGroupDescriptor) {
 function rowSubtitle(row: Pick<CycleRowData, "categoryId" | "office" | "fundSource">) {
   return (
     <>
-      {row.categoryId ? categoryName(row.categoryId) : <CategoryMissing />}
-      {row.office ? ` · ${row.office}` : ""}
+      {row.office || ""}
       {row.fundSource !== FUND_SOURCES[0] ? ` · ${row.fundSource}` : ""}
     </>
   );
+}
+/** Rows grouped by expense category — the same rule as the PDF A tables and
+ *  the year pages (DICT handout order, Uncategorized last; lib/line-order's
+ *  grouping, adapted to cycle rows whose subtotal is a counted-years sum). */
+function groupRowsByCategory(rows: CycleRowData[]) {
+  const map = new Map<string, CycleRowData[]>();
+  for (const r of rows) {
+    const key = r.categoryId || "";
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(r);
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => (a ? categoryOrder(a) : Infinity) - (b ? categoryOrder(b) : Infinity))
+    .map(([id, items]) => ({
+      id,
+      label: id ? categoryName(id) : "Uncategorized",
+      items,
+      subtotal: items.reduce((s, r) => s + rowTotal(r), 0),
+    }));
 }
 
 interface Part4CycleViewProps {
@@ -235,6 +256,11 @@ export function Part4CycleView({
                 groups={groups}
                 currentGroup={group}
                 currentExpenseClass={expenseClass}
+                dragDisabled={q !== ""}
+                onReorderRows={(g, expenseClass2, orderedRows) => {
+                  const r = applyCycleOrder(part4, g, expenseClass2, orderedRows);
+                  save(r.part4, r.touchedYears);
+                }}
                 onAdd={() => addRow(group, expenseClass)}
                 onEditShared={(row, patch) => { const r = updateRowSharedFields(part4, row, patch); save(r.part4, r.touchedYears); }}
                 onEditYear={(row, year, patch) => { const r = updateYearCell(part4, row, year, patch); save(r.part4, r.touchedYears); }}
@@ -537,6 +563,7 @@ function CycleSubTable({
   groups,
   currentGroup,
   currentExpenseClass,
+  dragDisabled,
   onAdd,
   onEditShared,
   onEditYear,
@@ -545,6 +572,7 @@ function CycleSubTable({
   onDeleteRow,
   onReassign,
   onOpenDrawer,
+  onReorderRows,
 }: {
   title: string;
   mode: LineMode;
@@ -553,6 +581,8 @@ function CycleSubTable({
   groups: CycleGroupDescriptor[];
   currentGroup: CycleGroupDescriptor;
   currentExpenseClass: ExpenseClass;
+  /** Drag is off while the search box filters rows (positions ambiguous). */
+  dragDisabled: boolean;
   onAdd: () => void;
   onEditShared: (row: CycleRowData, patch: Partial<Pick<LineItem, "item" | "office" | "categoryId" | "fundSource">>) => void;
   onEditYear: (row: CycleRowData, year: YearKey, patch: Partial<Pick<LineItem, "qty" | "unitCost">>) => void;
@@ -561,8 +591,20 @@ function CycleSubTable({
   onDeleteRow: (row: CycleRowData) => void;
   onReassign: (row: CycleRowData, group: CycleGroupDescriptor, expenseClass: ExpenseClass) => void;
   onOpenDrawer: (row: CycleRowData) => void;
+  /** Drag write-back: every year follows the new row order (applyCycleOrder). */
+  onReorderRows: (group: CycleGroupDescriptor, expenseClass: ExpenseClass, orderedRows: CycleRowData[]) => void;
 }) {
   const subtotal = rows.reduce((s, r) => s + rowTotal(r), 0);
+  const categoryGroups = groupRowsByCategory(rows);
+
+  /** Drop one row at another's position inside its category group; the
+   *  parent writes the new order into every year the rows span. */
+  function handleReorder(categoryRows: CycleRowData[], activeId: string, overId: string) {
+    const from = categoryRows.findIndex((r) => r.rowKey === activeId);
+    const to = categoryRows.findIndex((r) => r.rowKey === overId);
+    if (from === -1 || to === -1) return;
+    onReorderRows(currentGroup, currentExpenseClass, arrayMove(categoryRows, from, to));
+  }
 
   return (
     <div className="rounded-md border overflow-hidden">
@@ -583,6 +625,7 @@ function CycleSubTable({
           <div className="overflow-x-auto">
             <div className="min-w-[960px] divide-y divide-border">
               <div className="flex items-center gap-3 px-4 py-1.5 text-xs font-medium text-muted-foreground">
+                <span className="w-7 coarse:w-10 shrink-0" />
                 <span className="flex-1 min-w-[160px]">Item</span>
                 {planYears.map((label) => (
                   <span key={label} className="w-48 shrink-0 text-right">{label} · Qty × Unit Cost</span>
@@ -590,41 +633,77 @@ function CycleSubTable({
                 <span className="w-24 shrink-0 text-right">Cycle Total</span>
                 <span className="w-7 coarse:w-10 shrink-0" />
               </div>
-              {rows.map((row) => (
-                <div key={row.rowKey} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/20">
-                  <button
-                    type="button"
-                    onClick={() => onOpenDrawer(row)}
-                    className="flex-1 min-w-[160px] pt-1 text-left"
-                  >
-                    <p className="text-sm font-medium line-clamp-2 break-words">
-                      {row.item || <span className="text-muted-foreground/60 italic">Unnamed item</span>}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate mt-0.5">{rowSubtitle(row)}</p>
-                  </button>
-                  {YEAR_KEYS.map((year, i) => (
-                    <div key={year} className="w-48 shrink-0">
-                      <YearCellControls
-                        cell={row.cells[year]}
-                        canAdd={currentGroup.activeYears.includes(year)}
-                        yearLabel={planYears[i]}
-                        onEdit={(patch) => onEditYear(row, year, patch)}
-                        onAdd={() => onAddYear(row, year)}
-                        onClear={() => onClearYear(row, year)}
-                      />
-                    </div>
-                  ))}
-                  <div className="w-24 shrink-0 pt-1.5 text-right text-sm font-semibold tabular-nums">
-                    {php(rowTotal(row))}
+              {categoryGroups.map((category) => (
+                <div key={category.id || "uncategorized"}>
+                  {/* Category heading — the same grouping as the PDF A tables
+                      and the year pages */}
+                  <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-1.5">
+                    <span
+                      className={
+                        category.id
+                          ? "text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          : "text-xs font-semibold uppercase tracking-wide text-warning"
+                      }
+                    >
+                      {category.label}
+                    </span>
+                    <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                      {php(category.subtotal)}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Edit details"
-                    className="h-7 w-7 coarse:h-10 coarse:w-10 shrink-0 mt-0.5 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                    onClick={() => onOpenDrawer(row)}
+                  <SortableList
+                    ids={category.items.map((r) => r.rowKey)}
+                    disabled={dragDisabled}
+                    onReorder={(activeId, overId) => handleReorder(category.items, activeId, overId)}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
+                    {category.items.map((row) => (
+                      <SortableRowShell key={row.rowKey} id={row.rowKey} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/20">
+                        {({ handleProps }) => (
+                          <>
+                            <DragHandle
+                              label={row.item || "unnamed item"}
+                              handleProps={handleProps}
+                              disabled={dragDisabled}
+                              disabledTitle="Clear the search box to reorder"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => onOpenDrawer(row)}
+                              className="flex-1 min-w-[160px] pt-1 text-left"
+                            >
+                              <p className="text-sm font-medium line-clamp-2 break-words">
+                                {row.item || <span className="text-muted-foreground/60 italic">Unnamed item</span>}
+                              </p>
+                              <p className="text-xs text-muted-foreground truncate mt-0.5">{rowSubtitle(row)}</p>
+                            </button>
+                            {YEAR_KEYS.map((year, i) => (
+                              <div key={year} className="w-48 shrink-0">
+                                <YearCellControls
+                                  cell={row.cells[year]}
+                                  canAdd={currentGroup.activeYears.includes(year)}
+                                  yearLabel={planYears[i]}
+                                  onEdit={(patch) => onEditYear(row, year, patch)}
+                                  onAdd={() => onAddYear(row, year)}
+                                  onClear={() => onClearYear(row, year)}
+                                />
+                              </div>
+                            ))}
+                            <div className="w-24 shrink-0 pt-1.5 text-right text-sm font-semibold tabular-nums">
+                              {php(rowTotal(row))}
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Edit details"
+                              className="h-7 w-7 coarse:h-10 coarse:w-10 shrink-0 mt-0.5 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                              onClick={() => onOpenDrawer(row)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </SortableRowShell>
+                    ))}
+                  </SortableList>
                 </div>
               ))}
               <div className="flex items-center justify-between px-4 py-2.5 bg-muted/50">
@@ -643,9 +722,10 @@ function CycleSubTable({
         )
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse min-w-[1200px]">
+          <table className="w-full text-sm border-collapse min-w-[1240px]">
             <thead>
               <tr className="bg-muted/40 border-b">
+                <th className="border-r px-2 py-2 w-8" />
                 <th className="border-r px-3 py-2 text-left font-semibold w-40">Project / Category</th>
                 <th className="border-r px-3 py-2 text-left font-semibold w-28">Class</th>
                 <th className="border-r px-3 py-2 text-left font-semibold">Item / Description</th>
@@ -662,14 +742,56 @@ function CycleSubTable({
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="px-3 py-6 text-center text-muted-foreground text-sm border-b">
+                  <td colSpan={12} className="px-3 py-6 text-center text-muted-foreground text-sm border-b">
                     No items yet.{" "}
                     <button type="button" onClick={onAdd} className="font-medium text-primary hover:underline">Add one.</button>
                   </td>
                 </tr>
               )}
-              {rows.map((row) => (
-                <tr key={row.rowKey} className="hover:bg-muted/20 border-b align-top">
+              <SortableList
+                ids={categoryGroups.flatMap((c) => c.items.map((r) => r.rowKey))}
+                disabled={dragDisabled}
+                onReorder={(activeId, overId) => {
+                  // Row order crosses category groups only through the
+                  // category picker; find the active row's own group.
+                  const activeRow = rows.find((r) => r.rowKey === activeId);
+                  if (!activeRow) return;
+                  const sameCategory = rows.filter((r) => (r.categoryId || "") === (activeRow.categoryId || ""));
+                  handleReorder(sameCategory, activeId, overId);
+                }}
+              >
+              {categoryGroups.map((category) => (
+                <Fragment key={category.id || "uncategorized"}>
+                  {/* Category sub-header — the same grouping as the PDF A
+                      tables, the year pages, and list mode above */}
+                  <tr className="bg-muted/30">
+                    <td
+                      colSpan={11}
+                      className={
+                        category.id
+                          ? "border-r border-b px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          : "border-r border-b px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-warning"
+                      }
+                    >
+                      {category.label}
+                    </td>
+                    <td className="border-b px-3 py-1.5 text-right text-xs font-semibold tabular-nums text-muted-foreground">
+                      {php(category.subtotal)}
+                    </td>
+                  </tr>
+                  {category.items.map((row) => (
+                <SortableRowShell key={row.rowKey} id={row.rowKey} as="tr" className="hover:bg-muted/20 border-b align-top">
+                  {({ handleProps }) => (
+                  <>
+                  <td className="border-r px-1 py-1 text-center">
+                    <DragHandle
+                      label={row.item || "unnamed item"}
+                      handleProps={handleProps}
+                      disabled={dragDisabled}
+                      disabledTitle="Clear the search box to reorder"
+                      className="mx-auto"
+                    />
+                  </td>
                   <td className="border-r px-2 py-1">
                     <select
                       className="w-full rounded px-2 py-1.5 text-xs bg-card/70 hover:bg-card border-0 cursor-pointer"
@@ -739,8 +861,13 @@ function CycleSubTable({
                       onDelete={() => onDeleteRow(row)}
                     />
                   </td>
-                </tr>
+                  </>
+                  )}
+                  </SortableRowShell>
+                  ))}
+                </Fragment>
               ))}
+              </SortableList>
             </tbody>
           </table>
         </div>

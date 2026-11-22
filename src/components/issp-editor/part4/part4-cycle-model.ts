@@ -1,6 +1,7 @@
 import { uuid } from "@/lib/uuid";
 import { DEFAULT_FUND_SOURCE } from "@/lib/fund-sources";
 import { categoryById } from "@/lib/expense-categories";
+import { reorderByIds } from "@/lib/line-order";
 import type { Part4Data } from "@/lib/store/types";
 import type { LineItem, YearBudget } from "./part4-year-form";
 
@@ -242,6 +243,39 @@ export function reassignRow(
     next = { ...next, [year]: withNew };
   }
   return { part4: next, touchedYears: years };
+}
+
+/**
+ * Cycle View drag write-back: a sort in Cycle View applies to every year
+ * where the item exists. For each year, the group+class bucket is reordered
+ * (reorderByIds) so the rows' lines follow `orderedRows` — each row
+ * contributes that year's cell id — while lines the cycle view did not
+ * render (mis-paired same-name rows, off-duration strays) keep their places.
+ * Years whose order already matches are not written.
+ */
+export function applyCycleOrder(
+  part4: Part4Data,
+  group: CycleGroupDescriptor,
+  expenseClass: ExpenseClass,
+  orderedRows: CycleRow[]
+): { part4: Part4Data; touchedYears: YearKey[] } {
+  let next = part4;
+  const touched = new Set<YearKey>();
+  for (const year of YEAR_KEYS) {
+    const ids = orderedRows
+      .map((r) => r.cells[year]?.id)
+      .filter((id): id is string => typeof id === "string");
+    if (ids.length < 2) continue;
+    const yearBudget = next[year];
+    const lines = getBucket(yearBudget, group, expenseClass);
+    const reordered = reorderByIds(lines, ids);
+    const unchanged =
+      reordered.length === lines.length && reordered.every((l, i) => l === lines[i]);
+    if (unchanged) continue;
+    next = { ...next, [year]: setBucket(yearBudget, group, expenseClass, reordered) };
+    touched.add(year);
+  }
+  return { part4: next, touchedYears: [...touched] };
 }
 
 /** Creates a brand-new row, populated in every year the group is active for. */
