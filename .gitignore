@@ -3,6 +3,9 @@ node_modules
 # Local git worktrees (subagent-driven-development isolated workspaces)
 .worktrees/
 
+# Local scratch working files (audits, drafts, data builds — not for repo)
+work/
+
 # Environment variables — keep deployment configuration outside Git
 .env*
 !.env.example
@@ -11,6 +14,7 @@ node_modules
 .claude/
 .ges/
 .codex/
+.zcode/
 AGENTS.md
 CLAUDE.md
 
